@@ -38,7 +38,9 @@ and ISO contents to:
 - install the transparent DexOS logo and wallpapers in shared system asset
   directories;
 - package the Dexium browser preview at `/usr/share/dexos/dexium/` and add a
-  **Dexium Desktop Preview** entry to the standard applications menu;
+  **Dexium Desktop Preview** entry to the standard applications menu; the
+  preview uses upstream GNOME app icons (plus Firefox's official icon) across
+  the Start menu, dock, search results, notifications, and recent apps;
 - install guest integrations for QEMU/KVM, VMware, and VirtualBox, plus
   Hyper-V daemons when they are available in the selected Pop!_OS repositories;
   and
