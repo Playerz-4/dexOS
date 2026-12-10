@@ -70,16 +70,17 @@ virtual-machine manager for creating or managing VMs from DexOS.
 ## Build an ISO with GitHub Actions
 
 1. Open **Actions → Build DexOS ISO → Run workflow** in the repository.
-2. Provide a direct **HTTPS download URL** for the Pop!_OS AMD64 ISO to use as
-   the base.
-3. If available, provide that ISO's SHA-256 checksum. The build script checks
-   it before modifying the image.
-4. Run the workflow and download the `dexos-popos-iso` artifact. It contains
-   `dexos-popos.iso` and `dexos-popos.iso.sha256`.
+2. Click **Run workflow**—no ISO URL or checksum input is needed.
+3. The workflow finds the latest generic Pop!_OS AMD64 ISO on System76's
+   official download page, downloads its official `SHA256SUMS` file, and
+   verifies the ISO before remastering.
+4. Download the `dexos-popos-iso` artifact. It contains the DexOS ISO, its
+   automatically generated `.sha256`, and `dexos-build-info.txt` with the base
+   ISO URL and verified checksum.
 
-The workflow is manual so you choose and can identify the exact upstream
-release being remastered. Use a trusted Pop!_OS download source and verify its
-published checksum when one is available.
+The workflow chooses the current generic Intel/AMD image automatically, so a
+new run follows the latest release listed by System76. The build info records
+exactly which base image was used.
 
 ## Build locally
 
