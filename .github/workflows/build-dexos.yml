@@ -2,22 +2,13 @@ name: Build DexOS ISO
 
 on:
   workflow_dispatch:
-    inputs:
-      pop_os_iso_url:
-        description: Direct HTTPS download URL for the Pop!_OS AMD64 ISO to customize
-        required: true
-        type: string
-      pop_os_iso_sha256:
-        description: Optional SHA-256 checksum for the downloaded Pop!_OS ISO
-        required: false
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Customize Pop!_OS ISO
+    name: Customize latest Pop!_OS AMD64 ISO
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -35,32 +26,88 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             ca-certificates curl squashfs-tools xorriso
 
-      - name: Download base Pop!_OS ISO
-        env:
-          POP_OS_ISO_URL: ${{ inputs.pop_os_iso_url }}
+      - name: Find the latest official generic AMD64 ISO
+        id: popos
         run: |
-          case "$POP_OS_ISO_URL" in
-            https://*) ;;
-            *) echo "The base ISO URL must use HTTPS." >&2; exit 1 ;;
-          esac
           curl --fail --location --retry 3 --retry-delay 2 \
-            "$POP_OS_ISO_URL" --output "$RUNNER_TEMP/pop-os.iso"
+            https://system76.com/download-pop/ \
+            --output "$RUNNER_TEMP/pop-download.html"
+          python3 - "$RUNNER_TEMP/pop-download.html" >> "$GITHUB_OUTPUT" <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urlparse
+          import sys
+
+          class DownloadLinks(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.hrefs = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      href = dict(attrs).get("href", "")
+                      if href:
+                          self.hrefs.append(href)
+
+          parser = DownloadLinks()
+          parser.feed(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))
+          for link in parser.hrefs:
+              parsed = urlparse(link)
+              filename = Path(parsed.path).name
+              if (parsed.scheme == "https" and parsed.netloc == "iso.pop-os.org"
+                      and "/amd64/generic/" in parsed.path
+                      and filename.startswith("pop-os_")
+                      and "_amd64_generic_" in filename
+                      and filename.endswith(".iso")):
+                  print(f"iso_url={link}")
+                  print(f"iso_name={filename}")
+                  break
+          else:
+              raise SystemExit("Could not find a direct generic AMD64 ISO link on the official Pop!_OS download page")
+          PY
+
+      - name: Download and automatically verify base ISO
+        id: base
+        env:
+          ISO_URL: ${{ steps.popos.outputs.iso_url }}
+          ISO_NAME: ${{ steps.popos.outputs.iso_name }}
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "$ISO_URL" --output "$RUNNER_TEMP/pop-os.iso"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "${ISO_URL%/*}/SHA256SUMS" --output "$RUNNER_TEMP/SHA256SUMS"
+          expected_sha256="$(awk -v name="$ISO_NAME" '$2 == "*"name || $2 == name { print $1 }' "$RUNNER_TEMP/SHA256SUMS")"
+          if [[ ! "$expected_sha256" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "No official SHA-256 checksum found for $ISO_NAME" >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "$expected_sha256" "$RUNNER_TEMP/pop-os.iso" \
+            | sha256sum --check --status \
+            || { echo "Downloaded Pop!_OS ISO failed checksum verification" >&2; exit 1; }
+          echo "sha256=$expected_sha256" >> "$GITHUB_OUTPUT"
+          echo "Verified $ISO_NAME against the official SHA256SUMS file."
 
       - name: Build DexOS ISO
         env:
-          POP_OS_ISO_SHA256: ${{ inputs.pop_os_iso_sha256 }}
+          POP_OS_ISO_SHA256: ${{ steps.base.outputs.sha256 }}
+          POP_OS_ISO_URL: ${{ steps.popos.outputs.iso_url }}
         run: |
           sudo --preserve-env=POP_OS_ISO_SHA256 \
             ./scripts/build-dexos.sh \
             "$RUNNER_TEMP/pop-os.iso" \
             "$GITHUB_WORKSPACE/dist/dexos-popos.iso"
+          {
+            printf 'Base ISO: %s\n' "$POP_OS_ISO_URL"
+            printf 'Base ISO SHA-256: %s\n' "$POP_OS_ISO_SHA256"
+          } > dist/dexos-build-info.txt
 
-      - name: Upload install image and checksum
+      - name: Upload install image, checksums, and build info
         uses: actions/upload-artifact@v4
         with:
           name: dexos-popos-iso
           path: |
             dist/dexos-popos.iso
             dist/dexos-popos.iso.sha256
+            dist/dexos-build-info.txt
           if-no-files-found: error
           retention-days: 14
