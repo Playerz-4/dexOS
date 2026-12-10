@@ -33,25 +33,37 @@ jobs:
             https://system76.com/download-pop/ \
             --output "$RUNNER_TEMP/pop-download.html"
           python3 - "$RUNNER_TEMP/pop-download.html" >> "$GITHUB_OUTPUT" <<'PY'
+          from html import unescape
           from html.parser import HTMLParser
           from pathlib import Path
-          from urllib.parse import urlparse
+          from urllib.parse import urljoin, urlparse
+          import re
           import sys
 
           class DownloadLinks(HTMLParser):
               def __init__(self):
                   super().__init__()
-                  self.hrefs = []
+                  self.values = []
 
               def handle_starttag(self, tag, attrs):
-                  if tag == "a":
-                      href = dict(attrs).get("href", "")
-                      if href:
-                          self.hrefs.append(href)
+                  # System76 may expose download links on buttons/data attributes,
+                  # not only as ordinary anchor hrefs.
+                  self.values.extend(value for _, value in attrs if value)
 
+          page = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
           parser = DownloadLinks()
-          parser.feed(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))
-          for link in parser.hrefs:
+          parser.feed(page)
+
+          # Also scan the raw page: some versions serialize download URLs inside
+          # JavaScript/JSON, where HTMLParser does not expose them as attributes.
+          normalized_page = unescape(page).replace("\\/", "/").replace("\\u002F", "/")
+          url_pattern = re.compile(
+              r"""(?:https?:)?//iso\.pop-os\.org/[^\s"'<>\\]*?\.iso(?:\?[^\s"'<>\\]*)?"""
+          )
+          candidates = list(parser.values) + url_pattern.findall(normalized_page)
+          for value in candidates:
+              value = unescape(value).replace("\\/", "/").replace("\\u002F", "/")
+              link = urljoin("https://system76.com/", value)
               parsed = urlparse(link)
               filename = Path(parsed.path).name
               if (parsed.scheme == "https" and parsed.netloc == "iso.pop-os.org"
@@ -63,7 +75,7 @@ jobs:
                   print(f"iso_name={filename}")
                   break
           else:
-              raise SystemExit("Could not find a direct generic AMD64 ISO link on the official Pop!_OS download page")
+              raise SystemExit("Could not find a generic AMD64 ISO URL in the official Pop!_OS download page markup")
           PY
 
       - name: Download and automatically verify base ISO
