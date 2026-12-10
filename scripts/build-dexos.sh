@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+# Rebrand a bootable Pop!_OS ISO with DexOS assets while retaining the
+# upstream installer, kernel, repositories, and boot configuration.
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+
+usage() {
+  cat <<'USAGE'
+Usage: sudo scripts/build-dexos.sh <pop-os.iso|https-url> [output.iso]
+
+Builds a customized Pop!_OS ISO containing DexOS branding and wallpapers.
+Set POP_OS_ISO_SHA256 to verify the input ISO before it is unpacked.
+
+Example:
+  sudo scripts/build-dexos.sh pop-os.iso dist/dexos-popos.iso
+USAGE
+}
+
+fail() {
+  echo "build-dexos: $*" >&2
+  exit 1
+}
+
+[[ $# -ge 1 && $# -le 2 ]] || { usage >&2; exit 2; }
+[[ "$(id -u)" -eq 0 ]] || fail "run as root (for example, with sudo) so ISO file ownership is preserved"
+
+for command in apt-get chroot curl find md5sum mount mksquashfs sha256sum umount unsquashfs xorriso; do
+  command -v "$command" >/dev/null 2>&1 || fail "required command not found: $command"
+done
+
+for app_file in "$REPO_ROOT/index.html" "$REPO_ROOT/styles.css" "$REPO_ROOT/app.js"; do
+  [[ -s "$app_file" ]] || fail "Dexium Desktop prototype file is missing or empty: $app_file"
+done
+
+for asset in \
+  "$REPO_ROOT/assets/dexos-logo.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-midnight.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-aurora.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-dev-pirate.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-dev-jungle.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-dev-city.png" \
+  "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png"; do
+  [[ -s "$asset" ]] || fail "required branding asset is missing or empty: $asset"
+done
+
+INPUT="$1"
+OUTPUT="${2:-$REPO_ROOT/dist/dexos-popos.iso}"
+if [[ "$INPUT" =~ ^https:// ]]; then
+  DOWNLOAD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dexos-download.XXXXXX")"
+  trap 'rm -rf -- "$DOWNLOAD_DIR"' EXIT
+  INPUT_ISO="$DOWNLOAD_DIR/pop-os.iso"
+  echo "Downloading base ISO..."
+  curl --fail --location --retry 3 --retry-delay 2 "$INPUT" --output "$INPUT_ISO"
+else
+  [[ -f "$INPUT" ]] || fail "input ISO does not exist: $INPUT"
+  INPUT_ISO="$(realpath -- "$INPUT")"
+fi
+
+if [[ -n "${POP_OS_ISO_SHA256:-}" ]]; then
+  echo "Checking input ISO SHA-256..."
+  printf '%s  %s\n' "$POP_OS_ISO_SHA256" "$INPUT_ISO" | sha256sum --check --status \
+    || fail "input ISO SHA-256 does not match POP_OS_ISO_SHA256"
+fi
+
+OUTPUT="$(realpath -m -- "$OUTPUT")"
+[[ "$OUTPUT" != "$INPUT_ISO" ]] || fail "output path must differ from the input ISO"
+mkdir -p -- "$(dirname -- "$OUTPUT")"
+
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dexos-build.XXXXXX")"
+ISO_TREE="$WORK_DIR/iso"
+ROOTFS="$WORK_DIR/rootfs"
+declare -a CHROOT_MOUNTS=()
+RESOLV_TOUCHED=0
+RESOLV_EXISTED=0
+POLICY_TOUCHED=0
+POLICY_EXISTED=0
+
+restore_chroot_environment() {
+  if [[ "$POLICY_TOUCHED" -eq 1 && -d "$ROOTFS/usr/sbin" ]]; then
+    rm -f -- "$ROOTFS/usr/sbin/policy-rc.d"
+    if [[ "$POLICY_EXISTED" -eq 1 ]]; then
+      cp -a -- "$WORK_DIR/policy-rc.d.backup" "$ROOTFS/usr/sbin/policy-rc.d"
+    fi
+    POLICY_TOUCHED=0
+  fi
+  if [[ "$RESOLV_TOUCHED" -eq 1 && -d "$ROOTFS/etc" ]]; then
+    rm -f -- "$ROOTFS/etc/resolv.conf"
+    if [[ "$RESOLV_EXISTED" -eq 1 ]]; then
+      cp -a -- "$WORK_DIR/resolv.conf.backup" "$ROOTFS/etc/resolv.conf"
+    fi
+    RESOLV_TOUCHED=0
+  fi
+  for ((index=${#CHROOT_MOUNTS[@]}-1; index>=0; index--)); do
+    umount -lf -- "${CHROOT_MOUNTS[index]}" || true
+  done
+  CHROOT_MOUNTS=()
+}
+
+cleanup() {
+  restore_chroot_environment
+  rm -rf -- "$WORK_DIR"
+  [[ -z "${DOWNLOAD_DIR:-}" ]] || rm -rf -- "$DOWNLOAD_DIR"
+}
+trap cleanup EXIT
+mkdir -p -- "$ISO_TREE"
+
+echo "Extracting the original bootable ISO..."
+xorriso -osirrox on -indev "$INPUT_ISO" -extract / "$ISO_TREE" >/dev/null
+
+SQUASHFS="$(find "$ISO_TREE" -type f \
+  \( -path '*/casper/filesystem.squashfs' -o -path '*/live/filesystem.squashfs' \) \
+  -print -quit)"
+[[ -n "$SQUASHFS" ]] || fail "could not find casper/filesystem.squashfs or live/filesystem.squashfs in the input ISO"
+echo "Unpacking $(basename -- "$SQUASHFS")..."
+unsquashfs -no-progress -d "$ROOTFS" "$SQUASHFS" >/dev/null
+
+# Install the branded assets and desktop-facing OS name while preserving the
+# upstream distribution IDs and package sources used by the installer/updater.
+install -d "$ROOTFS/usr/share/dexos" \
+  "$ROOTFS/usr/share/dexos/dexium/assets" \
+  "$ROOTFS/usr/share/backgrounds/dexos" \
+  "$ROOTFS/usr/share/pixmaps" \
+  "$ROOTFS/usr/share/applications"
+install -m 0644 "$REPO_ROOT/assets/dexos-logo.png" \
+  "$ROOTFS/usr/share/dexos/dexos-logo.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-logo.png" \
+  "$ROOTFS/usr/share/pixmaps/dexos.png"
+install -m 0644 "$REPO_ROOT/index.html" \
+  "$ROOTFS/usr/share/dexos/dexium/index.html"
+install -m 0644 "$REPO_ROOT/styles.css" \
+  "$ROOTFS/usr/share/dexos/dexium/styles.css"
+install -m 0644 "$REPO_ROOT/app.js" \
+  "$ROOTFS/usr/share/dexos/dexium/app.js"
+install -m 0644 "$REPO_ROOT/assets/dexos-logo.png" \
+  "$ROOTFS/usr/share/dexos/dexium/assets/dexos-logo.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-midnight.png" \
+  "$ROOTFS/usr/share/dexos/dexium/assets/dexos-wallpaper-midnight.png"
+cat > "$ROOTFS/usr/share/applications/dexium-desktop.desktop" <<'DESKTOP'
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Dexium Desktop Preview
+GenericName=DexOS desktop prototype
+Comment=Explore the DexOS Flow Dock, Start menu, and dynamic search
+Exec=firefox --new-window file:///usr/share/dexos/dexium/index.html
+Icon=/usr/share/pixmaps/dexos.png
+Terminal=false
+Categories=Utility;Settings;
+StartupNotify=true
+DESKTOP
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-midnight.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-midnight.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-aurora.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-aurora.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-pirate.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-pirate.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-jungle.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-jungle.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-city.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-city.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-mountains.png"
+
+cat > "$ROOTFS/etc/dexos-release" <<'RELEASE'
+NAME="DexOS"
+PRETTY_NAME="DexOS (based on Pop!_OS)"
+ID_LIKE="pop ubuntu"
+RELEASE
+
+# Change only the human-readable labels; keep ID, VERSION_ID, and related
+# upstream values so distro-aware package tooling continues to recognize Pop!_OS.
+if [[ -f "$ROOTFS/etc/os-release" ]]; then
+  sed -i --follow-symlinks \
+    -e 's/^NAME=.*/NAME="DexOS"/' \
+    -e 's/^PRETTY_NAME=.*/PRETTY_NAME="DexOS (based on Pop!_OS)"/' \
+    "$ROOTFS/etc/os-release"
+fi
+
+cat > "$ROOTFS/usr/share/dexos/README.txt" <<'INFO'
+DexOS branding assets
+
+DexOS is built from a Pop!_OS installer image. The upstream distribution IDs,
+installer, kernel, and package repositories are preserved. OS display names are
+branded as DexOS.
+
+Logo: /usr/share/dexos/dexos-logo.png
+Wallpapers: /usr/share/backgrounds/dexos/
+Dexium preview: /usr/share/dexos/dexium/index.html
+Launcher: Dexium Desktop Preview in the applications menu
+Release note: /etc/dexos-release
+INFO
+
+# GNOME-based Pop!_OS editions honor this schema default. COSMIC editions
+# still receive the wallpapers in the standard shared backgrounds directory.
+SCHEMA_DIR="$ROOTFS/usr/share/glib-2.0/schemas"
+if [[ -f "$SCHEMA_DIR/org.gnome.desktop.background.gschema.xml" ]] \
+    && [[ -x "$ROOTFS/usr/bin/glib-compile-schemas" ]]; then
+  cat > "$SCHEMA_DIR/99_dexos.gschema.override" <<'SCHEMA'
+[org.gnome.desktop.background]
+picture-uri='file:///usr/share/backgrounds/dexos/dexos-wallpaper-midnight.png'
+SCHEMA
+  if grep -q 'key name="picture-uri-dark"' \
+      "$SCHEMA_DIR/org.gnome.desktop.background.gschema.xml"; then
+    printf '%s\n' \
+      "picture-uri-dark='file:///usr/share/backgrounds/dexos/dexos-wallpaper-midnight.png'" \
+      >> "$SCHEMA_DIR/99_dexos.gschema.override"
+  fi
+  chroot "$ROOTFS" /usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas
+fi
+
+# Add guest integrations for common desktop hypervisors. These are installed
+# inside the target filesystem so they are present in both the live session
+# and the system installed from this image.
+case "${DEXOS_INSTALL_VM_TOOLS:-1}" in
+  1)
+    echo "Installing guest tools for QEMU/KVM, VMware, and VirtualBox..."
+    for mount_source in /dev /proc /sys; do
+      mount --bind "$mount_source" "$ROOTFS$mount_source"
+      CHROOT_MOUNTS+=("$ROOTFS$mount_source")
+    done
+
+    if [[ -e "$ROOTFS/etc/resolv.conf" || -L "$ROOTFS/etc/resolv.conf" ]]; then
+      cp -a -- "$ROOTFS/etc/resolv.conf" "$WORK_DIR/resolv.conf.backup"
+      RESOLV_EXISTED=1
+    fi
+    RESOLV_TOUCHED=1
+    rm -f -- "$ROOTFS/etc/resolv.conf"
+    [[ -r /etc/resolv.conf ]] || fail "host has no readable /etc/resolv.conf for package downloads"
+    cp -L -- /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+
+    if [[ -e "$ROOTFS/usr/sbin/policy-rc.d" || -L "$ROOTFS/usr/sbin/policy-rc.d" ]]; then
+      cp -a -- "$ROOTFS/usr/sbin/policy-rc.d" "$WORK_DIR/policy-rc.d.backup"
+      POLICY_EXISTED=1
+    fi
+    POLICY_TOUCHED=1
+    printf '%s\n' '#!/bin/sh' 'exit 101' > "$ROOTFS/usr/sbin/policy-rc.d"
+    chmod 0755 "$ROOTFS/usr/sbin/policy-rc.d"
+
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
+    VM_PACKAGES=(
+      qemu-guest-agent
+      spice-vdagent
+      open-vm-tools
+      open-vm-tools-desktop
+      virtualbox-guest-utils
+      virtualbox-guest-x11
+    )
+    # Hyper-V guest daemons are available in the Ubuntu repositories used by
+    # many, but not all, supported Pop!_OS releases.
+    if chroot "$ROOTFS" /usr/bin/apt-cache show hyperv-daemons >/dev/null 2>&1; then
+      VM_PACKAGES+=(hyperv-daemons)
+    fi
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+      /usr/bin/apt-get install --yes --no-install-recommends "${VM_PACKAGES[@]}"
+    chroot "$ROOTFS" /usr/bin/apt-get clean
+    restore_chroot_environment
+    ;;
+  0)
+    echo "Skipping virtual-machine guest tools (DEXOS_INSTALL_VM_TOOLS=0)."
+    ;;
+  *)
+    fail "DEXOS_INSTALL_VM_TOOLS must be 1 (default) or 0"
+    ;;
+esac
+
+# Keep the live-image size metadata and md5sum manifest consistent with the
+# modified filesystem tree when those files are present in the source image.
+if [[ -f "$(dirname -- "$SQUASHFS")/filesystem.size" ]]; then
+  du -sx --block-size=1 "$ROOTFS" | cut -f1 \
+    > "$(dirname -- "$SQUASHFS")/filesystem.size"
+fi
+
+echo "Repacking the live filesystem (XZ)..."
+mksquashfs "$ROOTFS" "$SQUASHFS" -noappend -comp xz -b 1M -no-progress >/dev/null
+# The expanded root filesystem is no longer needed; free space before creating
+# the second ISO-sized output file on hosted CI runners.
+rm -rf -- "$ROOTFS"
+
+if [[ -f "$ISO_TREE/md5sum.txt" ]]; then
+  (
+    cd "$ISO_TREE"
+    find . -type f ! -name md5sum.txt -print0 \
+      | sort -z \
+      | xargs -0 -r md5sum > md5sum.txt
+  )
+fi
+
+echo "Rebuilding the ISO and replaying the original boot configuration..."
+# Update the extracted filesystem tree inside the original xorriso image. The
+# boot catalog and El Torito / EFI boot settings are replayed from the source.
+xorriso -indev "$INPUT_ISO" -outdev "$OUTPUT" \
+  -boot_image any replay \
+  -update_r "$ISO_TREE" / \
+  -commit >/dev/null
+
+[[ -s "$OUTPUT" ]] || fail "xorriso did not create the output ISO"
+xorriso -indev "$OUTPUT" -report_el_torito as_mkisofs >/dev/null \
+  || fail "the generated ISO could not be read or has no valid El Torito boot metadata"
+(
+  cd "$(dirname -- "$OUTPUT")"
+  sha256sum "$(basename -- "$OUTPUT")" > "$(basename -- "$OUTPUT").sha256"
+)
+echo "DexOS ISO ready: $OUTPUT"
+echo "SHA-256: $OUTPUT.sha256"

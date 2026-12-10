@@ -1,2 +1,210 @@
-# dexOS
-blub
+# DexOS
+
+**A Pop!_OS-based Linux project with a distinct DexOS identity.**
+
+DexOS is intended to grow into a personalized desktop experience—with its own
+visual language, curated apps, and interface choices—while building on the
+hardware support, installer, and package foundations of Pop!_OS.
+
+> **Project status: early prototype.** The build in this repository is a
+> branded Pop!_OS ISO remaster. It adds DexOS release labels, the logo, and
+> wallpapers, and a browser-based Dexium Desktop preview with a separate Start
+> menu and Dynamic Search entry. It does **not yet** replace the Pop!_OS desktop
+> shell or ship a custom native app suite. The installed desktop and base
+> applications still come from whichever Pop!_OS ISO you choose.
+
+## What DexOS is aiming for
+
+- **A familiar, capable Linux base.** Keep Pop!_OS's installer, kernel,
+  hardware enablement, and package repositories as the foundation.
+- **A recognizable desktop.** Develop a coherent DexOS look and feel, including
+  colors, icons, wallpapers, desktop defaults, and a more tailored daily
+  workflow.
+- **A useful app experience.** Curate and integrate a focused set of desktop
+  apps rather than changing the base system indiscriminately.
+- **A maintainable system.** Preserve upstream distro identifiers and update
+  paths wherever possible, and make DexOS-specific changes explicit.
+
+These are project goals, not features all implemented by the current ISO
+builder. See [Roadmap](#roadmap) for the current scope.
+
+## What the current build changes
+
+The remaster script takes a Pop!_OS AMD64 ISO and modifies the live filesystem
+and ISO contents to:
+
+- set the human-readable `NAME` and `PRETTY_NAME` in `/etc/os-release` to DexOS;
+- add `/etc/dexos-release` with DexOS release identification;
+- install the transparent DexOS logo and wallpapers in shared system asset
+  directories;
+- package the Dexium browser preview at `/usr/share/dexos/dexium/` and add a
+  **Dexium Desktop Preview** entry to the standard applications menu;
+- install guest integrations for QEMU/KVM, VMware, and VirtualBox, plus
+  Hyper-V daemons when they are available in the selected Pop!_OS repositories;
+  and
+- set the midnight wallpaper as the default schema value on GNOME-based images
+  that provide the matching setting.
+
+The upstream distribution `ID` and version identifiers, installer, kernel,
+package repositories, and preinstalled apps are retained. The build does add VM
+guest packages to the live and installed system. Package installation requires
+network access to the base image's configured repositories. On non-GNOME
+desktops the wallpapers are installed and available, but this script does not
+configure a desktop-specific wallpaper setting.
+
+### Virtual machine guest integrations
+
+| Guest platform | Packages added by the build | Typical integration |
+| --- | --- | --- |
+| QEMU/KVM | `qemu-guest-agent`, `spice-vdagent` | Guest agent communication, SPICE clipboard and display integration. |
+| VMware | `open-vm-tools`, `open-vm-tools-desktop` | Guest services, display resizing, clipboard and desktop integration. |
+| VirtualBox | `virtualbox-guest-utils`, `virtualbox-guest-x11` | Guest services and desktop/display integration. |
+| Hyper-V | `hyperv-daemons` when available | Hyper-V key/value and shutdown services. |
+
+These packages make DexOS a better **guest** in those virtual machines; they do
+not install hypervisors for hosting virtual machines. The host still needs to
+expose the matching guest-agent channel or device, and some features may depend
+on the hypervisor's settings and version. This build does not yet include a
+virtual-machine manager for creating or managing VMs from DexOS.
+
+## Build an ISO with GitHub Actions
+
+1. Open **Actions → Build DexOS ISO → Run workflow** in the repository.
+2. Provide a direct **HTTPS download URL** for the Pop!_OS AMD64 ISO to use as
+   the base.
+3. If available, provide that ISO's SHA-256 checksum. The build script checks
+   it before modifying the image.
+4. Run the workflow and download the `dexos-popos-iso` artifact. It contains
+   `dexos-popos.iso` and `dexos-popos.iso.sha256`.
+
+The workflow is manual so you choose and can identify the exact upstream
+release being remastered. Use a trusted Pop!_OS download source and verify its
+published checksum when one is available.
+
+## Build locally
+
+Requirements:
+
+- Linux x86-64 host with `curl`, `squashfs-tools`, `xorriso`, and standard GNU
+  utilities installed;
+- root access, so the unpacked filesystem keeps its ownership and permissions;
+- at least **20 GB of free disk space** for the source ISO, unpacked filesystem,
+  and build intermediates; and
+- a Pop!_OS AMD64 ISO containing `casper/filesystem.squashfs` or
+  `live/filesystem.squashfs`.
+
+Using a local ISO:
+
+```bash
+sudo scripts/build-dexos.sh /path/to/pop-os.iso dist/dexos-popos.iso
+```
+
+Or pass an HTTPS ISO URL:
+
+```bash
+sudo scripts/build-dexos.sh \
+  'https://example.invalid/path/to/pop-os.iso' \
+  dist/dexos-popos.iso
+```
+
+To verify the input first, set `POP_OS_ISO_SHA256` to the expected checksum:
+
+```bash
+sudo env POP_OS_ISO_SHA256='<expected-sha256>' \
+  scripts/build-dexos.sh /path/to/pop-os.iso dist/dexos-popos.iso
+```
+
+The resulting ISO and its checksum are written to `dist/`. Generated ISO files
+are ignored by Git. Guest-tool installation is enabled by default and needs
+network access from the chroot to the base image's package repositories. To
+build offline without VM integrations, set `DEXOS_INSTALL_VM_TOOLS=0` before
+running the script.
+
+## Branding assets
+
+| Asset | Purpose |
+| --- | --- |
+| `assets/dexos-logo.png` | Transparent DexOS logo used in the remastered system. |
+| `assets/dexos-wallpaper-midnight.png` | Dark blue hex-pattern desktop wallpaper. |
+| `assets/dexos-wallpaper-aurora.png` | Blue aurora desktop wallpaper. |
+| `assets/dexos-wallpaper-dev-pirate.png` | Flat-design Dev the macaque wallpaper sailing the internet as a pirate. |
+| `assets/dexos-wallpaper-dev-jungle.png` | Dev exploring a jungle canopy and treehouse. |
+| `assets/dexos-wallpaper-dev-city.png` | Dev looking over a quiet, futuristic city rooftop. |
+| `assets/dexos-wallpaper-dev-mountains.png` | Dev at a mountain campsite beneath a starry sky. |
+
+The build installs the logo at `/usr/share/dexos/dexos-logo.png` and
+`/usr/share/pixmaps/dexos.png`. Wallpapers are installed under
+`/usr/share/backgrounds/dexos/`.
+
+## Repository layout
+
+```text
+.github/workflows/build-dexos.yml  Manual GitHub Actions ISO build
+assets/                            DexOS logo and wallpapers
+designs/                            Static Dexium Desktop concepts
+index.html, styles.css, app.js      Interactive Dexium browser prototype
+scripts/build-dexos.sh             ISO remaster script
+README.md                          Project and build documentation
+```
+
+## Dexium Desktop prototype
+
+The repository includes an interactive browser prototype of the selected
+Flow Dock direction. The dock has **separate Start-menu and Dynamic Search
+buttons**: Start shows categorized apps, recent items, and user/power controls;
+Dynamic Search filters pinned apps and notifications and offers web-provider
+selection. The quick-settings panel is also interactive. When built into an ISO,
+the preview is available as **Dexium Desktop Preview** from the standard
+applications menu. This launches the prototype in Firefox; it does not replace
+the native Pop!_OS desktop shell.
+
+Run it from the repository root with Python 3:
+
+```bash
+python3 -m http.server 4173 --bind 0.0.0.0
+```
+
+Then open `http://localhost:4173`. Click the DexOS-logo button in the dock (or
+press **Alt+F1**) to open Start. The separate magnifying-glass button (or
+**Ctrl+Space**) opens Dynamic Search; **Escape** closes either panel. Search
+filters the sample pinned apps and notifications as you type. Choose Google,
+Bing, or DuckDuckGo to open a live web search in a new tab in the current
+browser (Firefox when it is the system default). The prototype cannot launch
+installed Linux apps or control native power/lock actions yet; those controls
+are simulated.
+
+## Dexium Desktop concepts
+
+These images are design explorations; the Flow Dock dynamic-search concept now
+has a matching interactive browser prototype, but neither image represents a
+finished native desktop environment.
+
+- **Flow Dock — selected direction:** floating pill-shaped taskbar with a
+  magnifying-glass launcher that opens dynamic search. The search panel brings
+  pinned apps, notifications, and web results together; users can choose Google,
+  Bing, or DuckDuckGo and open results in Firefox.
+  ![Dexium Desktop Flow Dock with dynamic search](designs/dexium-desktop-concept-01-flow-dock.png)
+- **Command Panel — alternate concept:** slim full-width taskbar with a centered
+  launcher and separate quick-settings panel.
+  ![Dexium Desktop Command Panel concept](designs/dexium-desktop-concept-02-command-panel.png)
+
+## Roadmap
+
+- [x] Establish the Pop!_OS ISO remaster workflow.
+- [x] Add DexOS name metadata, logo, and initial wallpapers.
+- [x] Build a browser prototype of Flow Dock with independent Start and Dynamic Search controls.
+- [ ] Integrate the Dexium interface with the native session, app launching, notifications, and system actions.
+- [ ] Define and implement DexOS desktop defaults and visual theme.
+- [ ] Decide which desktop components and upstream Pop!_OS workflows to retain,
+      configure, or replace.
+- [ ] Select and document a tested default application set.
+- [ ] Add automated ISO validation and virtual-machine boot testing.
+- [ ] Publish versioned releases with recorded base-ISO checksums.
+
+## Notes
+
+This project customizes an upstream Pop!_OS image; it does not yet build a new
+Linux distribution from source. Test generated ISOs in a virtual machine before
+installing them on physical hardware. Pop!_OS and related marks remain the
+property of their respective owners; DexOS is an independent project and is not
+an official System76 product.

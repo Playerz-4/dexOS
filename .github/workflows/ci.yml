@@ -1,0 +1,61 @@
+name: DexOS CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Dexium prototype and ISO scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check JavaScript syntax
+        run: node --check app.js
+
+      - name: Check ISO build script syntax
+        run: bash -n scripts/build-dexos.sh
+
+      - name: Check prototype structure and local assets
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from html.parser import HTMLParser
+          from pathlib import Path
+
+          class IDs(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.values = []
+
+              def handle_starttag(self, tag, attrs):
+                  self.values.extend(value for key, value in attrs if key == "id")
+
+          parser = IDs()
+          parser.feed(Path("index.html").read_text(encoding="utf-8"))
+          duplicates = [name for name, count in Counter(parser.values).items() if count > 1]
+          assert not duplicates, f"duplicate HTML IDs: {duplicates}"
+
+          html = Path("index.html").read_text(encoding="utf-8")
+          for element_id in ("open-start", "open-search", "start-panel", "search-panel"):
+              assert f'id="{element_id}"' in html, f"missing required UI element: {element_id}"
+
+          css = Path("styles.css").read_text(encoding="utf-8")
+          for asset in ("assets/dexos-logo.png", "assets/dexos-wallpaper-midnight.png"):
+              assert asset in css or asset in html, f"prototype does not reference {asset}"
+              assert Path(asset).is_file(), f"missing prototype asset: {asset}"
+
+          print(f"Prototype check passed: {len(parser.values)} unique element IDs")
+          PY
+
+      - name: Check commit whitespace
+        run: git show --check --format=oneline "$GITHUB_SHA"
