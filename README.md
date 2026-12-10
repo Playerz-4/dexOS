@@ -71,9 +71,9 @@ virtual-machine manager for creating or managing VMs from DexOS.
 
 1. Open **Actions → Build DexOS ISO → Run workflow** in the repository.
 2. Click **Run workflow**—no ISO URL or checksum input is needed.
-3. The workflow finds the latest generic Pop!_OS AMD64 ISO on System76's
-   official download page, downloads its official `SHA256SUMS` file, and
-   verifies the ISO before remastering.
+3. The workflow reads the current release from System76's official download
+   page, fetches that release's generic AMD64 build metadata from System76's
+   official API, and verifies the ISO against the API's SHA-256 before remastering.
 4. Download the `dexos-popos-iso` artifact. It contains the DexOS ISO, its
    automatically generated `.sha256`, and `dexos-build-info.txt` with the base
    ISO URL and verified checksum.

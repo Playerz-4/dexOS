@@ -32,50 +32,48 @@ jobs:
           curl --fail --location --retry 3 --retry-delay 2 \
             https://system76.com/download-pop/ \
             --output "$RUNNER_TEMP/pop-download.html"
-          python3 - "$RUNNER_TEMP/pop-download.html" >> "$GITHUB_OUTPUT" <<'PY'
+          version="$(python3 - "$RUNNER_TEMP/pop-download.html" <<'PY'
           from html import unescape
-          from html.parser import HTMLParser
           from pathlib import Path
-          from urllib.parse import urljoin, urlparse
           import re
           import sys
 
-          class DownloadLinks(HTMLParser):
-              def __init__(self):
-                  super().__init__()
-                  self.values = []
+          page = unescape(Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace"))
+          page = page.replace("\\_", "_")
+          match = re.search(r"Pop!\s*_?\s*OS\s+(\d{2}\.\d{2})", page, re.IGNORECASE)
+          if not match:
+              raise SystemExit("Could not determine the current Pop!_OS release from System76's download page")
+          print(match.group(1))
+          PY
+          )"
+          echo "System76 download page lists Pop!_OS $version; requesting its official build metadata."
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://api.pop-os.org/builds/$version/generic" \
+            --output "$RUNNER_TEMP/pop-build.json"
+          python3 - "$RUNNER_TEMP/pop-build.json" "$version" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import sys
+          from urllib.parse import urlparse
 
-              def handle_starttag(self, tag, attrs):
-                  # System76 may expose download links on buttons/data attributes,
-                  # not only as ordinary anchor hrefs.
-                  self.values.extend(value for _, value in attrs if value)
-
-          page = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-          parser = DownloadLinks()
-          parser.feed(page)
-
-          # Also scan the raw page: some versions serialize download URLs inside
-          # JavaScript/JSON, where HTMLParser does not expose them as attributes.
-          normalized_page = unescape(page).replace("\\/", "/").replace("\\u002F", "/")
-          url_pattern = re.compile(
-              r"""(?:https?:)?//iso\.pop-os\.org/[^\s"'<>\\]*?\.iso(?:\?[^\s"'<>\\]*)?"""
-          )
-          candidates = list(parser.values) + url_pattern.findall(normalized_page)
-          for value in candidates:
-              value = unescape(value).replace("\\/", "/").replace("\\u002F", "/")
-              link = urljoin("https://system76.com/", value)
-              parsed = urlparse(link)
-              filename = Path(parsed.path).name
-              if (parsed.scheme == "https" and parsed.netloc == "iso.pop-os.org"
-                      and "/amd64/generic/" in parsed.path
-                      and filename.startswith("pop-os_")
-                      and "_amd64_generic_" in filename
-                      and filename.endswith(".iso")):
-                  print(f"iso_url={link}")
-                  print(f"iso_name={filename}")
-                  break
-          else:
-              raise SystemExit("Could not find a generic AMD64 ISO URL in the official Pop!_OS download page markup")
+          metadata = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          version = sys.argv[2]
+          url = metadata.get("url", "")
+          checksum = metadata.get("sha_sum", "")
+          parsed = urlparse(url)
+          filename = Path(parsed.path).name
+          if metadata.get("version") != version or metadata.get("channel") != "generic":
+              raise SystemExit("System76 build metadata does not match the requested generic release")
+          if (parsed.scheme != "https" or parsed.netloc != "iso.pop-os.org"
+                  or f"/{version}/amd64/generic/" not in parsed.path
+                  or not filename.endswith(".iso")):
+              raise SystemExit("System76 returned an unexpected Pop!_OS ISO URL")
+          if not re.fullmatch(r"[0-9a-fA-F]{64}", checksum):
+              raise SystemExit("System76 build metadata did not include a valid SHA-256 checksum")
+          print(f"iso_url={url}")
+          print(f"iso_name={filename}")
+          print(f"sha256={checksum}")
           PY
 
       - name: Download and automatically verify base ISO
@@ -83,21 +81,15 @@ jobs:
         env:
           ISO_URL: ${{ steps.popos.outputs.iso_url }}
           ISO_NAME: ${{ steps.popos.outputs.iso_name }}
+          ISO_SHA256: ${{ steps.popos.outputs.sha256 }}
         run: |
           curl --fail --location --retry 3 --retry-delay 2 \
             "$ISO_URL" --output "$RUNNER_TEMP/pop-os.iso"
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "${ISO_URL%/*}/SHA256SUMS" --output "$RUNNER_TEMP/SHA256SUMS"
-          expected_sha256="$(awk -v name="$ISO_NAME" '$2 == "*"name || $2 == name { print $1 }' "$RUNNER_TEMP/SHA256SUMS")"
-          if [[ ! "$expected_sha256" =~ ^[[:xdigit:]]{64}$ ]]; then
-            echo "No official SHA-256 checksum found for $ISO_NAME" >&2
-            exit 1
-          fi
-          printf '%s  %s\n' "$expected_sha256" "$RUNNER_TEMP/pop-os.iso" \
+          printf '%s  %s\n' "$ISO_SHA256" "$RUNNER_TEMP/pop-os.iso" \
             | sha256sum --check --status \
-            || { echo "Downloaded Pop!_OS ISO failed checksum verification" >&2; exit 1; }
-          echo "sha256=$expected_sha256" >> "$GITHUB_OUTPUT"
-          echo "Verified $ISO_NAME against the official SHA256SUMS file."
+            || { echo "Downloaded Pop!_OS ISO failed official SHA-256 verification" >&2; exit 1; }
+          echo "sha256=$ISO_SHA256" >> "$GITHUB_OUTPUT"
+          echo "Verified $ISO_NAME against SHA-256 from System76's official build API."
 
       - name: Build DexOS ISO
         env:
