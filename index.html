@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07162a">
+  <meta name="description" content="Dexium Desktop prototype for DexOS">
+  <title>Dexium Desktop · DexOS</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="desktop" aria-label="Dexium Desktop prototype">
+    <div class="desktop-shade" aria-hidden="true"></div>
+
+    <section class="start-panel" id="start-panel" aria-label="Dexium start menu" aria-hidden="true" hidden>
+      <div class="start-profile">
+        <div class="profile-avatar"><img src="assets/dexos-logo.png" alt=""></div>
+        <div class="profile-copy"><span class="section-kicker">WELCOME BACK</span><h1>Start</h1><p>dexuser · DexOS workspace</p></div>
+        <button class="icon-button close-start" id="close-start" type="button" aria-label="Close start menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="start-section-head"><div><span class="section-kicker">YOUR APPS</span><h2>Pinned</h2></div></div>
+      <div class="start-categories" role="tablist" aria-label="App categories">
+        <button class="start-category active" data-category="All" type="button" role="tab" aria-selected="true">All</button>
+        <button class="start-category" data-category="Internet" type="button" role="tab" aria-selected="false">Internet</button>
+        <button class="start-category" data-category="Productivity" type="button" role="tab" aria-selected="false">Productivity</button>
+        <button class="start-category" data-category="System" type="button" role="tab" aria-selected="false">System</button>
+      </div>
+      <div class="start-app-grid" id="start-app-grid"></div>
+      <div class="start-recent">
+        <div class="start-section-head"><div><span class="section-kicker">PICK UP WHERE YOU LEFT OFF</span><h2>Recent</h2></div></div>
+        <button class="recent-item" type="button" data-recent="Files"><span class="recent-icon folder-icon">▰</span><span><b>Projects folder</b><small>Files · opened recently</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        <button class="recent-item" type="button" data-recent="Firefox"><span class="recent-icon browser-icon">F</span><span><b>Web browsing</b><small>Firefox · opened earlier</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+      </div>
+      <footer class="start-footer"><span class="start-footer-user"><span class="user-dot">D</span> dexuser</span><div><button class="start-footer-action" type="button" data-system-action="Lock">Lock</button><button class="start-footer-action power-action" type="button" data-system-action="Power">⏻ <span>Power</span></button></div></footer>
+    </section>
+
+    <section class="search-panel is-open" id="search-panel" aria-label="Dexium dynamic search" aria-hidden="false">
+      <div class="panel-topline">
+        <div class="panel-brand">
+          <img src="assets/dexos-logo.png" alt="" class="brand-mark">
+          <div>
+            <p class="eyebrow">DEXOS · DESKTOP PREVIEW</p>
+            <h1>Dexium <span>Search</span></h1>
+          </div>
+        </div>
+        <button class="icon-button close-search" id="close-search" aria-label="Close search" title="Close search (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <form class="search-form" id="search-form" role="search">
+        <svg class="search-symbol" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+        <input id="search-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search apps, notifications, or the web…" aria-label="Search apps, notifications, or the web">
+        <kbd>Ctrl&nbsp;Space</kbd>
+      </form>
+
+      <div class="search-filters" role="tablist" aria-label="Search categories">
+        <button class="filter-chip selected" data-filter="all" role="tab" aria-selected="true">All</button>
+        <button class="filter-chip" data-filter="apps" role="tab" aria-selected="false">Apps</button>
+        <button class="filter-chip" data-filter="notifications" role="tab" aria-selected="false">Notifications <span class="notification-count" id="notification-count">2</span></button>
+        <button class="filter-chip" data-filter="web" role="tab" aria-selected="false">Web</button>
+      </div>
+
+      <div class="search-content" id="search-content">
+        <section class="content-section pinned-section" id="pinned-section" aria-labelledby="pinned-title">
+          <div class="section-heading">
+            <div><span class="section-kicker">QUICK LAUNCH</span><h2 id="pinned-title">Pinned apps</h2></div>
+            <button class="text-button" id="edit-pins" type="button">Edit pins</button>
+          </div>
+          <div class="app-grid" id="app-grid"></div>
+          <p class="empty-state" id="apps-empty" hidden>No matching pinned apps.</p>
+        </section>
+
+        <section class="content-section notification-section" id="notifications-section" aria-labelledby="notifications-title">
+          <div class="section-heading">
+            <div><span class="section-kicker">YOUR UPDATES</span><h2 id="notifications-title">Notifications</h2></div>
+            <button class="text-button" id="clear-notifications" type="button">Clear all</button>
+          </div>
+          <div class="notification-list" id="notification-list"></div>
+          <p class="empty-state" id="notifications-empty" hidden>You're all caught up.</p>
+        </section>
+
+        <section class="content-section web-section" id="web-section" aria-labelledby="web-title">
+          <div class="section-heading web-heading">
+            <div><span class="section-kicker">BROWSER SEARCH</span><h2 id="web-title">Search the web</h2></div>
+            <span class="browser-note"><span class="firefox-mark" aria-hidden="true">◉</span> Opens in Firefox</span>
+          </div>
+          <div class="web-row">
+            <div class="provider-list" role="group" aria-label="Choose a search provider">
+              <button class="provider-chip active" data-provider="google" type="button">Google</button>
+              <button class="provider-chip" data-provider="bing" type="button">Bing</button>
+              <button class="provider-chip" data-provider="duckduckgo" type="button">DuckDuckGo</button>
+            </div>
+            <button class="web-search-button" id="web-search-button" type="button">
+              <span>Search Google</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+            </button>
+          </div>
+          <p class="web-hint" id="web-hint">Type a query, choose a provider, and open live results in Firefox.</p>
+        </section>
+      </div>
+
+      <footer class="panel-footer">
+        <span><span class="status-dot"></span> Dexium dynamic search</span>
+        <span>Search your way <span class="footer-spark">✦</span></span>
+      </footer>
+    </section>
+
+    <nav class="flow-dock" aria-label="Dexium taskbar">
+      <button class="dock-start" id="open-start" type="button" aria-label="Open start menu" aria-expanded="false" title="Start menu">
+        <img src="assets/dexos-logo.png" alt="">
+      </button>
+      <button class="dock-search active" id="open-search" type="button" aria-label="Open dynamic search" aria-expanded="true" title="Dynamic search · Ctrl+Space">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg>
+      </button>
+      <div class="dock-divider" aria-hidden="true"></div>
+      <div class="dock-apps" id="dock-apps" aria-label="Pinned apps"></div>
+      <div class="dock-spacer"></div>
+      <button class="dock-tray" id="tray-button" type="button" aria-label="Quick settings" title="Quick settings">
+        <span class="tray-clock" id="tray-clock">9:41</span>
+        <svg viewBox="0 0 24 24" class="tray-icon" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12a9.5 9.5 0 0 1 13 0M8.5 15a5 5 0 0 1 7 0M12 19h.01"/></svg>
+        <svg viewBox="0 0 24 24" class="tray-icon" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path d="M17 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/></svg>
+        <span class="battery"><span></span></span>
+      </button>
+    </nav>
+
+    <aside class="quick-settings" id="quick-settings" aria-label="Quick settings" hidden>
+      <div class="quick-settings-head"><div><span class="section-kicker">DEXIUM</span><h2>Quick settings</h2></div><button class="icon-button" id="close-settings" aria-label="Close quick settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div class="settings-grid">
+        <button class="setting-tile enabled" type="button"><span class="setting-symbol">⌁</span><span>Wi-Fi</span><small>Connected</small></button>
+        <button class="setting-tile" type="button"><span class="setting-symbol">ᛒ</span><span>Bluetooth</span><small>Off</small></button>
+        <button class="setting-tile enabled" type="button"><span class="setting-symbol">☼</span><span>Night light</span><small>On</small></button>
+        <button class="setting-tile" type="button"><span class="setting-symbol">◐</span><span>Do not disturb</span><small>Off</small></button>
+      </div>
+      <div class="brightness-control"><span>Brightness</span><input aria-label="Brightness" type="range" min="0" max="100" value="78"></div>
+      <div class="volume-control"><span>Volume</span><input aria-label="Volume" type="range" min="0" max="100" value="62"></div>
+    </aside>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="desktop-hint">Dexium Desktop · concept 01</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,66 @@
+name: Build DexOS ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      pop_os_iso_url:
+        description: Direct HTTPS download URL for the Pop!_OS AMD64 ISO to customize
+        required: true
+        type: string
+      pop_os_iso_sha256:
+        description: Optional SHA-256 checksum for the downloaded Pop!_OS ISO
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Customize Pop!_OS ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out DexOS
+        uses: actions/checkout@v4
+
+      - name: Free space for ISO remastering
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/share/boost /usr/share/swift
+
+      - name: Install ISO tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            ca-certificates curl squashfs-tools xorriso
+
+      - name: Download base Pop!_OS ISO
+        env:
+          POP_OS_ISO_URL: ${{ inputs.pop_os_iso_url }}
+        run: |
+          case "$POP_OS_ISO_URL" in
+            https://*) ;;
+            *) echo "The base ISO URL must use HTTPS." >&2; exit 1 ;;
+          esac
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "$POP_OS_ISO_URL" --output "$RUNNER_TEMP/pop-os.iso"
+
+      - name: Build DexOS ISO
+        env:
+          POP_OS_ISO_SHA256: ${{ inputs.pop_os_iso_sha256 }}
+        run: |
+          sudo --preserve-env=POP_OS_ISO_SHA256 \
+            ./scripts/build-dexos.sh \
+            "$RUNNER_TEMP/pop-os.iso" \
+            "$GITHUB_WORKSPACE/dist/dexos-popos.iso"
+
+      - name: Upload install image and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: dexos-popos-iso
+          path: |
+            dist/dexos-popos.iso
+            dist/dexos-popos.iso.sha256
+          if-no-files-found: error
+          retention-days: 14
