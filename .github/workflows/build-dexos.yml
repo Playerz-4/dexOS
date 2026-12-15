@@ -100,10 +100,12 @@ jobs:
             ./scripts/build-dexos.sh \
             "$RUNNER_TEMP/pop-os.iso" \
             "$GITHUB_WORKSPACE/dist/dexos-popos.iso"
+          # build-dexos.sh runs as root and creates dist/ as root; use sudo so
+          # this metadata file can be written in the same directory.
           {
             printf 'Base ISO: %s\n' "$POP_OS_ISO_URL"
             printf 'Base ISO SHA-256: %s\n' "$POP_OS_ISO_SHA256"
-          } > dist/dexos-build-info.txt
+          } | sudo tee dist/dexos-build-info.txt > /dev/null
 
       - name: Upload install image, checksums, and build info
         uses: actions/upload-artifact@v4
