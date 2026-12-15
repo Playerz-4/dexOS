@@ -124,11 +124,13 @@ mkdir -p -- "$ISO_TREE"
 echo "Extracting the original bootable ISO..."
 xorriso -osirrox on -indev "$INPUT_ISO" -extract / "$ISO_TREE" >/dev/null
 
-SQUASHFS="$(find "$ISO_TREE" -type f \
-  \( -path '*/casper/filesystem.squashfs' -o -path '*/live/filesystem.squashfs' \) \
-  -print -quit)"
-[[ -n "$SQUASHFS" ]] || fail "could not find casper/filesystem.squashfs or live/filesystem.squashfs in the input ISO"
-echo "Unpacking $(basename -- "$SQUASHFS")..."
+# Pop!_OS 22.04 uses casper/filesystem.squashfs; newer releases can use a
+# generated live directory such as casper-<id>/filesystem.squashfs. Accept any
+# filesystem.squashfs so incremental upstream layout changes do not break the
+# remaster.
+SQUASHFS="$(find "$ISO_TREE" -type f -name filesystem.squashfs -print -quit)"
+[[ -n "$SQUASHFS" ]] || fail "could not find filesystem.squashfs in the input ISO"
+echo "Unpacking ${SQUASHFS#"$ISO_TREE/"}..."
 unsquashfs -no-progress -d "$ROOTFS" "$SQUASHFS" >/dev/null
 
 # Install the branded assets and desktop-facing OS name while preserving the
