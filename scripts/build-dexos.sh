@@ -10,7 +10,7 @@ usage() {
   cat <<'USAGE'
 Usage: sudo scripts/build-dexos.sh <pop-os.iso|https-url> [output.iso]
 
-Builds a customized Pop!_OS ISO containing DexOS branding and wallpapers.
+Builds a customized Pop!_OS ISO containing DexOS branding, wallpapers, and a GRUB background.
 Set POP_OS_ISO_SHA256 to verify the input ISO before it is unpacked.
 
 Example:
@@ -33,6 +33,10 @@ done
 for app_file in "$REPO_ROOT/index.html" "$REPO_ROOT/styles.css" "$REPO_ROOT/app.js"; do
   [[ -s "$app_file" ]] || fail "Dexium Desktop prototype file is missing or empty: $app_file"
 done
+[[ -d "$REPO_ROOT/assets/app-icons" ]] || fail "Dexium app icon directory is missing"
+for app_icon in "$REPO_ROOT"/assets/app-icons/*; do
+  [[ -s "$app_icon" ]] || fail "Dexium app icon is missing or empty: $app_icon"
+done
 
 for asset in \
   "$REPO_ROOT/assets/dexos-logo.png" \
@@ -41,7 +45,8 @@ for asset in \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-pirate.png" \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-jungle.png" \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-city.png" \
-  "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png"; do
+  "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png" \
+  "$REPO_ROOT/assets/dexos-grub-background.png"; do
   [[ -s "$asset" ]] || fail "required branding asset is missing or empty: $asset"
 done
 
@@ -119,7 +124,7 @@ unsquashfs -no-progress -d "$ROOTFS" "$SQUASHFS" >/dev/null
 # Install the branded assets and desktop-facing OS name while preserving the
 # upstream distribution IDs and package sources used by the installer/updater.
 install -d "$ROOTFS/usr/share/dexos" \
-  "$ROOTFS/usr/share/dexos/dexium/assets" \
+  "$ROOTFS/usr/share/dexos/dexium/assets/app-icons" \
   "$ROOTFS/usr/share/backgrounds/dexos" \
   "$ROOTFS/usr/share/pixmaps" \
   "$ROOTFS/usr/share/applications"
@@ -133,6 +138,8 @@ install -m 0644 "$REPO_ROOT/styles.css" \
   "$ROOTFS/usr/share/dexos/dexium/styles.css"
 install -m 0644 "$REPO_ROOT/app.js" \
   "$ROOTFS/usr/share/dexos/dexium/app.js"
+cp -a "$REPO_ROOT/assets/app-icons/." \
+  "$ROOTFS/usr/share/dexos/dexium/assets/app-icons/"
 install -m 0644 "$REPO_ROOT/assets/dexos-logo.png" \
   "$ROOTFS/usr/share/dexos/dexium/assets/dexos-logo.png"
 install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-midnight.png" \
@@ -162,6 +169,30 @@ install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-city.png" \
   "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-city.png"
 install -m 0644 "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png" \
   "$ROOTFS/usr/share/backgrounds/dexos/dexos-wallpaper-dev-mountains.png"
+install -m 0644 "$REPO_ROOT/assets/dexos-grub-background.png" \
+  "$ROOTFS/usr/share/backgrounds/dexos/dexos-grub-background.png"
+
+# Configure a graphical GRUB background where GRUB is used. Pop!_OS UEFI
+# installs normally use systemd-boot; this setting does not replace that loader.
+GRUB_DEFAULTS="$ROOTFS/etc/default/grub"
+if [[ -f "$GRUB_DEFAULTS" ]]; then
+  sed -i -E '/^GRUB_BACKGROUND=/d; /^GRUB_GFXMODE=/d; /^GRUB_TERMINAL_OUTPUT=/d' "$GRUB_DEFAULTS"
+  cat >> "$GRUB_DEFAULTS" <<'GRUB'
+
+# DexOS GRUB background
+GRUB_BACKGROUND="/usr/share/backgrounds/dexos/dexos-grub-background.png"
+GRUB_GFXMODE=auto
+GRUB_TERMINAL_OUTPUT=gfxterm
+GRUB
+else
+  install -d "$ROOTFS/etc/default/grub.d"
+  cat > "$ROOTFS/etc/default/grub.d/99-dexos-background.cfg" <<'GRUB'
+# DexOS GRUB background
+GRUB_BACKGROUND="/usr/share/backgrounds/dexos/dexos-grub-background.png"
+GRUB_GFXMODE=auto
+GRUB_TERMINAL_OUTPUT=gfxterm
+GRUB
+fi
 
 cat > "$ROOTFS/etc/dexos-release" <<'RELEASE'
 NAME="DexOS"
@@ -186,7 +217,7 @@ installer, kernel, and package repositories are preserved. OS display names are
 branded as DexOS.
 
 Logo: /usr/share/dexos/dexos-logo.png
-Wallpapers: /usr/share/backgrounds/dexos/
+Wallpapers and GRUB background: /usr/share/backgrounds/dexos/
 Dexium preview: /usr/share/dexos/dexium/index.html
 Launcher: Dexium Desktop Preview in the applications menu
 Release note: /etc/dexos-release
