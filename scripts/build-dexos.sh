@@ -244,14 +244,26 @@ VM_TOOLS="${DEXOS_INSTALL_VM_TOOLS:-1}"
 case "$GNOME_DESKTOP" in 0|1) ;; *) fail "DEXOS_INSTALL_GNOME must be 1 (default) or 0" ;; esac
 case "$VM_TOOLS" in 0|1) ;; *) fail "DEXOS_INSTALL_VM_TOOLS must be 1 (default) or 0" ;; esac
 
-CHROOT_PACKAGES=()
+GNOME_PACKAGES=()
+VM_PACKAGES=()
 if [[ "$GNOME_DESKTOP" -eq 1 ]]; then
-  echo "Installing Ubuntu GNOME desktop, Yaru icons, and Ubuntu Dock..."
-  CHROOT_PACKAGES+=(ubuntu-desktop-minimal dconf-cli)
+  echo "Installing GNOME Shell session, Yaru icons, and Ubuntu Dock..."
+  # Do not use the ubuntu-desktop(-minimal) metapackage on Pop!_OS: it pulls
+  # Ubuntu's update-manager, which conflicts with Pop!'s update stack.
+  GNOME_PACKAGES+=(
+    ubuntu-session
+    gdm3
+    gnome-shell-ubuntu-extensions
+    gnome-control-center
+    nautilus
+    yaru-theme-icon
+    yaru-theme-gtk
+    dconf-cli
+  )
 fi
 if [[ "$VM_TOOLS" -eq 1 ]]; then
   echo "Installing guest tools for QEMU/KVM, VMware, and VirtualBox..."
-  CHROOT_PACKAGES+=(
+  VM_PACKAGES+=(
     qemu-guest-agent
     spice-vdagent
     open-vm-tools
@@ -261,7 +273,7 @@ if [[ "$VM_TOOLS" -eq 1 ]]; then
   )
 fi
 
-if [[ ${#CHROOT_PACKAGES[@]} -gt 0 ]]; then
+if [[ ${#GNOME_PACKAGES[@]} -gt 0 || ${#VM_PACKAGES[@]} -gt 0 ]]; then
   for mount_source in /dev /proc /sys; do
     mount --bind "$mount_source" "$ROOTFS$mount_source"
     CHROOT_MOUNTS+=("$ROOTFS$mount_source")
@@ -293,10 +305,24 @@ if [[ ${#CHROOT_PACKAGES[@]} -gt 0 ]]; then
   chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
   if [[ "$VM_TOOLS" -eq 1 ]] \
       && chroot "$ROOTFS" /usr/bin/apt-cache show hyperv-daemons >/dev/null 2>&1; then
-    CHROOT_PACKAGES+=(hyperv-daemons)
+    VM_PACKAGES+=(hyperv-daemons)
   fi
-  chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/apt-get install --yes --no-install-recommends "${CHROOT_PACKAGES[@]}"
+
+  # Install GNOME and guest tools separately so a conflict in one optional set
+  # does not block the other. ubuntu-session provides the Ubuntu GNOME session.
+  if [[ ${#GNOME_PACKAGES[@]} -gt 0 ]]; then
+    if ! chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+        /usr/bin/apt-get install --yes --no-install-recommends "${GNOME_PACKAGES[@]}"; then
+      echo "Retrying GNOME install with the minimal package set..."
+      chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+        /usr/bin/apt-get install --yes --no-install-recommends \
+        ubuntu-session gdm3 gnome-shell-ubuntu-extensions dconf-cli
+    fi
+  fi
+  if [[ ${#VM_PACKAGES[@]} -gt 0 ]]; then
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+      /usr/bin/apt-get install --yes --no-install-recommends "${VM_PACKAGES[@]}"
+  fi
   chroot "$ROOTFS" /usr/bin/apt-get clean
   restore_chroot_environment
 else
