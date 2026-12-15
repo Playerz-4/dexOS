@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Rebrand a bootable Pop!_OS ISO with DexOS assets and an Ubuntu GNOME session
-# while retaining the upstream installer, kernel, and package repositories.
+# Rebrand a bootable Pop!_OS ISO with DexOS assets while retaining the
+# upstream installer, kernel, repositories, and boot configuration.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,11 +10,8 @@ usage() {
   cat <<'USAGE'
 Usage: sudo scripts/build-dexos.sh <pop-os.iso|https-url> [output.iso]
 
-Builds a customized Pop!_OS ISO with Ubuntu GNOME, the Ubuntu Dock, DexOS
-branding, wallpapers, and a GRUB background.
+Builds a customized Pop!_OS ISO containing DexOS branding, wallpapers, and a GRUB background.
 Set POP_OS_ISO_SHA256 to verify the input ISO before it is unpacked.
-Set DEXOS_INSTALL_GNOME=0 to skip installing Ubuntu GNOME and the dock.
-Set DEXOS_INSTALL_VM_TOOLS=0 to skip virtual-machine guest tools.
 
 Example:
   sudo scripts/build-dexos.sh pop-os.iso dist/dexos-popos.iso
@@ -219,8 +216,6 @@ DexOS is built from a Pop!_OS installer image. The upstream distribution IDs,
 installer, kernel, and package repositories are preserved. OS display names are
 branded as DexOS.
 
-Desktop: Ubuntu GNOME session with the Ubuntu Dock on the left (default)
-Alternate session: upstream Pop!_OS desktop
 Logo: /usr/share/dexos/dexos-logo.png
 Wallpapers and GRUB background: /usr/share/backgrounds/dexos/
 Dexium preview: /usr/share/dexos/dexium/index.html
@@ -228,111 +223,8 @@ Launcher: Dexium Desktop Preview in the applications menu
 Release note: /etc/dexos-release
 INFO
 
-# Install Ubuntu's GNOME desktop session and Ubuntu Dock by default, while
-# retaining the upstream Pop!_OS session as an alternate login choice.
-GNOME_DESKTOP="${DEXOS_INSTALL_GNOME:-1}"
-VM_TOOLS="${DEXOS_INSTALL_VM_TOOLS:-1}"
-case "$GNOME_DESKTOP" in 0|1) ;; *) fail "DEXOS_INSTALL_GNOME must be 1 (default) or 0" ;; esac
-case "$VM_TOOLS" in 0|1) ;; *) fail "DEXOS_INSTALL_VM_TOOLS must be 1 (default) or 0" ;; esac
-
-CHROOT_PACKAGES=()
-if [[ "$GNOME_DESKTOP" -eq 1 ]]; then
-  echo "Installing Ubuntu GNOME desktop, Yaru icons, and Ubuntu Dock..."
-  CHROOT_PACKAGES+=(ubuntu-desktop-minimal dconf-cli)
-fi
-if [[ "$VM_TOOLS" -eq 1 ]]; then
-  echo "Installing guest tools for QEMU/KVM, VMware, and VirtualBox..."
-  CHROOT_PACKAGES+=(
-    qemu-guest-agent
-    spice-vdagent
-    open-vm-tools
-    open-vm-tools-desktop
-    virtualbox-guest-utils
-    virtualbox-guest-x11
-  )
-fi
-
-if [[ ${#CHROOT_PACKAGES[@]} -gt 0 ]]; then
-  for mount_source in /dev /proc /sys; do
-    mount --bind "$mount_source" "$ROOTFS$mount_source"
-    CHROOT_MOUNTS+=("$ROOTFS$mount_source")
-  done
-
-  if [[ -e "$ROOTFS/etc/resolv.conf" || -L "$ROOTFS/etc/resolv.conf" ]]; then
-    cp -a -- "$ROOTFS/etc/resolv.conf" "$WORK_DIR/resolv.conf.backup"
-    RESOLV_EXISTED=1
-  fi
-  RESOLV_TOUCHED=1
-  rm -f -- "$ROOTFS/etc/resolv.conf"
-  [[ -r /etc/resolv.conf ]] || fail "host has no readable /etc/resolv.conf for package downloads"
-  cp -L -- /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
-
-  if [[ -e "$ROOTFS/usr/sbin/policy-rc.d" || -L "$ROOTFS/usr/sbin/policy-rc.d" ]]; then
-    cp -a -- "$ROOTFS/usr/sbin/policy-rc.d" "$WORK_DIR/policy-rc.d.backup"
-    POLICY_EXISTED=1
-  fi
-  POLICY_TOUCHED=1
-  printf '%s\n' '#!/bin/sh' 'exit 101' > "$ROOTFS/usr/sbin/policy-rc.d"
-  chmod 0755 "$ROOTFS/usr/sbin/policy-rc.d"
-
-  # Prefer GDM so the installed system starts with the Ubuntu GNOME session.
-  if [[ "$GNOME_DESKTOP" -eq 1 && -x "$ROOTFS/usr/bin/debconf-set-selections" ]]; then
-    printf '%s\n' 'shared/default-x-display-manager select gdm3' \
-      | chroot "$ROOTFS" /usr/bin/debconf-set-selections
-  fi
-
-  chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
-  if [[ "$VM_TOOLS" -eq 1 ]] \
-      && chroot "$ROOTFS" /usr/bin/apt-cache show hyperv-daemons >/dev/null 2>&1; then
-    CHROOT_PACKAGES+=(hyperv-daemons)
-  fi
-  chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/apt-get install --yes --no-install-recommends "${CHROOT_PACKAGES[@]}"
-  chroot "$ROOTFS" /usr/bin/apt-get clean
-  restore_chroot_environment
-else
-  echo "Skipping GNOME desktop and VM guest tools."
-fi
-
-if [[ "$GNOME_DESKTOP" -eq 1 ]]; then
-  # Make the Ubuntu session/GDM the default, but leave other sessions installed.
-  install -d "$ROOTFS/etc/X11" "$ROOTFS/etc/systemd/system" "$ROOTFS/etc/gdm3"
-  printf '%s\n' '/usr/sbin/gdm3' > "$ROOTFS/etc/X11/default-display-manager"
-  if [[ -e "$ROOTFS/lib/systemd/system/gdm3.service" ]]; then
-    ln -sfn /lib/systemd/system/gdm3.service \
-      "$ROOTFS/etc/systemd/system/display-manager.service"
-  elif [[ -e "$ROOTFS/usr/lib/systemd/system/gdm3.service" ]]; then
-    ln -sfn /usr/lib/systemd/system/gdm3.service \
-      "$ROOTFS/etc/systemd/system/display-manager.service"
-  fi
-
-  GDM_CUSTOM="$ROOTFS/etc/gdm3/custom.conf"
-  [[ -e "$GDM_CUSTOM" ]] || : > "$GDM_CUSTOM"
-  sed -i -E '/^[[:space:]]*DefaultSession[[:space:]]*=/d' "$GDM_CUSTOM"
-  awk '
-    /^\[daemon\]$/ { print; print "DefaultSession=ubuntu.desktop"; inserted=1; next }
-    { print }
-    END { if (!inserted) { print ""; print "[daemon]"; print "DefaultSession=ubuntu.desktop" } }
-  ' "$GDM_CUSTOM" > "$WORK_DIR/gdm-custom.conf"
-  install -m 0644 "$WORK_DIR/gdm-custom.conf" "$GDM_CUSTOM"
-
-  # Use Ubuntu's normal left-hand dock and Yaru icon theme as system defaults.
-  DCONF_DIR="$ROOTFS/etc/dconf/db/local.d"
-  install -d "$DCONF_DIR"
-  cat > "$DCONF_DIR/00-dexos-ubuntu-desktop" <<'DCONF'
-[org/gnome/shell/extensions/dash-to-dock]
-dock-position='LEFT'
-dock-fixed=true
-autohide=false
-
-[org/gnome/desktop/interface]
-icon-theme='Yaru'
-gtk-theme='Yaru'
-DCONF
-  chroot "$ROOTFS" /usr/bin/dconf update
-fi
-
-# Apply the DexOS wallpaper default after desktop packages install their schemas.
+# GNOME-based Pop!_OS editions honor this schema default. COSMIC editions
+# still receive the wallpapers in the standard shared backgrounds directory.
 SCHEMA_DIR="$ROOTFS/usr/share/glib-2.0/schemas"
 if [[ -f "$SCHEMA_DIR/org.gnome.desktop.background.gschema.xml" ]] \
     && [[ -x "$ROOTFS/usr/bin/glib-compile-schemas" ]]; then
@@ -348,6 +240,61 @@ SCHEMA
   fi
   chroot "$ROOTFS" /usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas
 fi
+
+# Add guest integrations for common desktop hypervisors. These are installed
+# inside the target filesystem so they are present in both the live session
+# and the system installed from this image.
+case "${DEXOS_INSTALL_VM_TOOLS:-1}" in
+  1)
+    echo "Installing guest tools for QEMU/KVM, VMware, and VirtualBox..."
+    for mount_source in /dev /proc /sys; do
+      mount --bind "$mount_source" "$ROOTFS$mount_source"
+      CHROOT_MOUNTS+=("$ROOTFS$mount_source")
+    done
+
+    if [[ -e "$ROOTFS/etc/resolv.conf" || -L "$ROOTFS/etc/resolv.conf" ]]; then
+      cp -a -- "$ROOTFS/etc/resolv.conf" "$WORK_DIR/resolv.conf.backup"
+      RESOLV_EXISTED=1
+    fi
+    RESOLV_TOUCHED=1
+    rm -f -- "$ROOTFS/etc/resolv.conf"
+    [[ -r /etc/resolv.conf ]] || fail "host has no readable /etc/resolv.conf for package downloads"
+    cp -L -- /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+
+    if [[ -e "$ROOTFS/usr/sbin/policy-rc.d" || -L "$ROOTFS/usr/sbin/policy-rc.d" ]]; then
+      cp -a -- "$ROOTFS/usr/sbin/policy-rc.d" "$WORK_DIR/policy-rc.d.backup"
+      POLICY_EXISTED=1
+    fi
+    POLICY_TOUCHED=1
+    printf '%s\n' '#!/bin/sh' 'exit 101' > "$ROOTFS/usr/sbin/policy-rc.d"
+    chmod 0755 "$ROOTFS/usr/sbin/policy-rc.d"
+
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
+    VM_PACKAGES=(
+      qemu-guest-agent
+      spice-vdagent
+      open-vm-tools
+      open-vm-tools-desktop
+      virtualbox-guest-utils
+      virtualbox-guest-x11
+    )
+    # Hyper-V guest daemons are available in the Ubuntu repositories used by
+    # many, but not all, supported Pop!_OS releases.
+    if chroot "$ROOTFS" /usr/bin/apt-cache show hyperv-daemons >/dev/null 2>&1; then
+      VM_PACKAGES+=(hyperv-daemons)
+    fi
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+      /usr/bin/apt-get install --yes --no-install-recommends "${VM_PACKAGES[@]}"
+    chroot "$ROOTFS" /usr/bin/apt-get clean
+    restore_chroot_environment
+    ;;
+  0)
+    echo "Skipping virtual-machine guest tools (DEXOS_INSTALL_VM_TOOLS=0)."
+    ;;
+  *)
+    fail "DEXOS_INSTALL_VM_TOOLS must be 1 (default) or 0"
+    ;;
+esac
 
 # Keep the live-image size metadata and md5sum manifest consistent with the
 # modified filesystem tree when those files are present in the source image.
