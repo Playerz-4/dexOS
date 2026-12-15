@@ -1,17 +1,17 @@
 const apps = [
-  { name: 'Firefox', category: 'Internet', short: 'F', color: 'linear-gradient(140deg, #ffbd42, #ff6747 52%, #a845e9)' },
-  { name: 'Files', category: 'Productivity', short: '▰', color: 'linear-gradient(140deg, #52c8ff, #287cda)' },
-  { name: 'Terminal', category: 'System', short: '>_', color: 'linear-gradient(140deg, #344662, #17243b)' },
-  { name: 'Settings', category: 'System', short: '⚙', color: 'linear-gradient(140deg, #899bb9, #596c8c)' },
-  { name: 'Software', category: 'System', short: '▣', color: 'linear-gradient(140deg, #50e3d0, #148fae)' },
-  { name: 'Mail', category: 'Productivity', short: '✉', color: 'linear-gradient(140deg, #79caff, #536fe4)' },
-  { name: 'Calendar', category: 'Productivity', short: '▦', color: 'linear-gradient(140deg, #ff8d87, #db4c78)' },
-  { name: 'Notes', category: 'Productivity', short: '≡', color: 'linear-gradient(140deg, #ffda76, #f09a42)' },
+  { name: 'Firefox', category: 'Internet', icon: 'assets/app-icons/firefox.png' },
+  { name: 'Files', category: 'Productivity', icon: 'assets/app-icons/files.svg' },
+  { name: 'Terminal', category: 'System', icon: 'assets/app-icons/terminal.svg' },
+  { name: 'Settings', category: 'System', icon: 'assets/app-icons/settings.svg' },
+  { name: 'Software', category: 'System', icon: 'assets/app-icons/software.svg' },
+  { name: 'Mail', category: 'Productivity', icon: 'assets/app-icons/mail.svg' },
+  { name: 'Calendar', category: 'Productivity', icon: 'assets/app-icons/calendar.svg' },
+  { name: 'Notes', category: 'Productivity', icon: 'assets/app-icons/notes.svg' },
 ];
 
 let notifications = [
-  { id: 1, app: 'Mail', glyph: '✉', color: 'linear-gradient(140deg,#54c8ff,#426cde)', title: 'Welcome to DexOS', body: 'Your Dexium workspace is ready to explore.', time: 'Just now' },
-  { id: 2, app: 'Calendar', glyph: '▦', color: 'linear-gradient(140deg,#ff9c7c,#dc5488)', title: 'Design sync', body: 'A reminder for your 2:00 PM planning session.', time: '12 min ago' },
+  { id: 1, app: 'Mail', title: 'Welcome to DexOS', body: 'Your Dexium workspace is ready to explore.', time: 'Just now' },
+  { id: 2, app: 'Calendar', title: 'Design sync', body: 'A reminder for your 2:00 PM planning session.', time: '12 min ago' },
 ];
 
 const providers = {
@@ -39,6 +39,10 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
+}
+
+function renderAppIcon(app) {
+  return `<span class="app-icon" aria-hidden="true"><img src="${escapeHtml(app.icon)}" alt=""></span>`;
 }
 
 function showToast(message) {
@@ -86,7 +90,7 @@ function renderApps() {
   const matches = apps.filter((app) => app.name.toLocaleLowerCase().includes(query));
   appGrid.innerHTML = matches.map((app) => `
     <button class="app-card" type="button" data-app="${escapeHtml(app.name)}" aria-label="Open ${escapeHtml(app.name)}">
-      <span class="app-icon" style="background:${app.color}">${escapeHtml(app.short)}</span>
+      ${renderAppIcon(app)}
       <span class="app-name">${escapeHtml(app.name)}</span>
     </button>`).join('');
   appsEmpty.hidden = matches.length > 0;
@@ -97,7 +101,7 @@ function renderApps() {
   const dock = document.querySelector('#dock-apps');
   dock.innerHTML = apps.slice(0, 5).map((app) => `
     <button class="dock-app" type="button" title="${escapeHtml(app.name)}" aria-label="Open ${escapeHtml(app.name)}">
-      <span class="app-icon" style="background:${app.color}">${escapeHtml(app.short)}</span>
+      ${renderAppIcon(app)}
     </button>`).join('');
   dock.querySelectorAll('.dock-app').forEach((button, index) => {
     button.addEventListener('click', () => showToast(`${apps[index].name} would launch from the installed DexOS desktop.`));
@@ -109,7 +113,7 @@ function renderStartApps(category = 'All') {
   const startGrid = document.querySelector('#start-app-grid');
   startGrid.innerHTML = matches.map((app) => `
     <button class="start-app-card" type="button" data-start-app="${escapeHtml(app.name)}">
-      <span class="app-icon" style="background:${app.color}">${escapeHtml(app.short)}</span>
+      ${renderAppIcon(app)}
       <span class="start-app-copy"><b>${escapeHtml(app.name)}</b><small>${escapeHtml(app.category)}</small></span>
     </button>`).join('');
   startGrid.querySelectorAll('[data-start-app]').forEach((button) => {
@@ -123,16 +127,20 @@ function renderStartApps(category = 'All') {
 function renderNotifications() {
   const query = searchInput.value.trim().toLocaleLowerCase();
   const matches = notifications.filter((item) => `${item.app} ${item.title} ${item.body}`.toLocaleLowerCase().includes(query));
-  notificationList.innerHTML = matches.map((item) => `
+  notificationList.innerHTML = matches.map((item) => {
+    const sourceApp = apps.find((app) => app.name === item.app);
+    const icon = sourceApp ? sourceApp.icon : 'assets/app-icons/software.svg';
+    return `
     <article class="notification-card">
-      <span class="notification-icon" style="background:${item.color}" aria-hidden="true">${escapeHtml(item.glyph)}</span>
+      <span class="notification-icon" aria-hidden="true"><img src="${escapeHtml(icon)}" alt=""></span>
       <div class="notification-copy">
         <p class="notification-title">${escapeHtml(item.title)}</p>
         <p class="notification-body">${escapeHtml(item.body)}</p>
         <span class="notification-time">${escapeHtml(item.time)} · ${escapeHtml(item.app)}</span>
       </div>
       <button class="dismiss-notice" type="button" aria-label="Dismiss ${escapeHtml(item.title)}" data-dismiss="${item.id}">×</button>
-    </article>`).join('');
+    </article>`;
+  }).join('');
   notificationsEmpty.hidden = matches.length > 0;
   notificationCount.textContent = String(notifications.length);
   notificationCount.hidden = notifications.length === 0;

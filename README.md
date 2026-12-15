@@ -6,12 +6,12 @@ DexOS is intended to grow into a personalized desktop experience—with its own
 visual language, curated apps, and interface choices—while building on the
 hardware support, installer, and package foundations of Pop!_OS.
 
-> **Project status: early prototype.** The build in this repository is a
-> branded Pop!_OS ISO remaster. It adds DexOS release labels, the logo, and
-> wallpapers, and a browser-based Dexium Desktop preview with a separate Start
-> menu and Dynamic Search entry. It does **not yet** replace the Pop!_OS desktop
-> shell or ship a custom native app suite. The installed desktop and base
-> applications still come from whichever Pop!_OS ISO you choose.
+> **Project status: early prototype.** The build in this repository remasters
+> Pop!_OS and installs an Ubuntu GNOME session with the left-side Ubuntu Dock as
+> the default desktop, while retaining the Pop!_OS session as an alternate. It
+> also adds DexOS release labels, the logo, wallpapers, and a GRUB background,
+> plus the browser-based Dexium Desktop preview. It does not yet ship a custom
+> native app suite; system app icons come from Ubuntu's Yaru/GNOME icon theme.
 
 ## What DexOS is aiming for
 
@@ -35,22 +35,27 @@ and ISO contents to:
 
 - set the human-readable `NAME` and `PRETTY_NAME` in `/etc/os-release` to DexOS;
 - add `/etc/dexos-release` with DexOS release identification;
-- install the transparent DexOS logo and wallpapers in shared system asset
-  directories;
+- install the transparent DexOS logo, desktop wallpapers, and the supplied
+  GRUB background in shared system asset directories;
+- install `ubuntu-desktop-minimal` and make the Ubuntu GNOME session the GDM
+  default, with Ubuntu Dock on the left and Yaru app icons; keep the original
+  Pop!_OS session available at login;
 - package the Dexium browser preview at `/usr/share/dexos/dexium/` and add a
-  **Dexium Desktop Preview** entry to the standard applications menu;
+  **Dexium Desktop Preview** entry to the applications menu; its GNOME app icons
+  are confined to that browser preview, while the OS uses Ubuntu's system icon
+  theme;
 - install guest integrations for QEMU/KVM, VMware, and VirtualBox, plus
   Hyper-V daemons when they are available in the selected Pop!_OS repositories;
   and
-- set the midnight wallpaper as the default schema value on GNOME-based images
-  that provide the matching setting.
+- set the midnight wallpaper as the default GNOME background when its schema is
+  available.
 
 The upstream distribution `ID` and version identifiers, installer, kernel,
-package repositories, and preinstalled apps are retained. The build does add VM
-guest packages to the live and installed system. Package installation requires
-network access to the base image's configured repositories. On non-GNOME
-desktops the wallpapers are installed and available, but this script does not
-configure a desktop-specific wallpaper setting.
+package repositories, and original Pop!_OS session are retained. Ubuntu GNOME
+and the VM guest integrations are added to the live and installed system.
+Package installation requires network access to the base image's configured
+repositories. Set `DEXOS_INSTALL_GNOME=0` or `DEXOS_INSTALL_VM_TOOLS=0` to skip
+those respective package groups.
 
 ### Virtual machine guest integrations
 
@@ -89,8 +94,8 @@ Requirements:
 - Linux x86-64 host with `curl`, `squashfs-tools`, `xorriso`, and standard GNU
   utilities installed;
 - root access, so the unpacked filesystem keeps its ownership and permissions;
-- at least **20 GB of free disk space** for the source ISO, unpacked filesystem,
-  and build intermediates; and
+- at least **30 GB of free disk space** for the source ISO, Ubuntu GNOME package
+  install, unpacked filesystem, and build intermediates; and
 - a Pop!_OS AMD64 ISO containing `casper/filesystem.squashfs` or
   `live/filesystem.squashfs`.
 
@@ -116,10 +121,11 @@ sudo env POP_OS_ISO_SHA256='<expected-sha256>' \
 ```
 
 The resulting ISO and its checksum are written to `dist/`. Generated ISO files
-are ignored by Git. Guest-tool installation is enabled by default and needs
-network access from the chroot to the base image's package repositories. To
-build offline without VM integrations, set `DEXOS_INSTALL_VM_TOOLS=0` before
-running the script.
+are ignored by Git. Ubuntu GNOME and guest-tool packages install by default and
+need network access from the chroot to the base image's configured repositories.
+To skip either group, set `DEXOS_INSTALL_GNOME=0` or
+`DEXOS_INSTALL_VM_TOOLS=0`. To build offline, set both to `0` before running
+the script.
 
 ## Branding assets
 
@@ -132,17 +138,22 @@ running the script.
 | `assets/dexos-wallpaper-dev-jungle.png` | Dev exploring a jungle canopy and treehouse. |
 | `assets/dexos-wallpaper-dev-city.png` | Dev looking over a quiet, futuristic city rooftop. |
 | `assets/dexos-wallpaper-dev-mountains.png` | Dev at a mountain campsite beneath a starry sky. |
+| `assets/dexos-grub-background.png` | User-supplied starry forest artwork used as the GRUB background. |
 
 The build installs the logo at `/usr/share/dexos/dexos-logo.png` and
-`/usr/share/pixmaps/dexos.png`. Wallpapers are installed under
-`/usr/share/backgrounds/dexos/`.
+`/usr/share/pixmaps/dexos.png`. Wallpapers and the GRUB background are installed
+under `/usr/share/backgrounds/dexos/`. For GRUB-based systems, the build sets
+`GRUB_BACKGROUND` and `GRUB_GFXMODE=auto`; regenerate GRUB's menu (for example,
+with `sudo update-grub`) for the setting to take effect. Pop!_OS's standard UEFI
+boot uses systemd-boot, so this GRUB background does not change that menu.
 
 ## Repository layout
 
 ```text
 .github/workflows/build-dexos.yml  Manual GitHub Actions ISO build
-assets/                            DexOS logo and wallpapers
-designs/                            Static Dexium Desktop concepts
+assets/                            DexOS logo, wallpapers, boot image, and icons
+assets/app-icons/                  GNOME app artwork plus Firefox icon
+designs/                           Static Dexium Desktop concepts
 index.html, styles.css, app.js      Interactive Dexium browser prototype
 scripts/build-dexos.sh             ISO remaster script
 README.md                          Project and build documentation
@@ -156,8 +167,9 @@ buttons**: Start shows categorized apps, recent items, and user/power controls;
 Dynamic Search filters pinned apps and notifications and offers web-provider
 selection. The quick-settings panel is also interactive. When built into an ISO,
 the preview is available as **Dexium Desktop Preview** from the standard
-applications menu. This launches the prototype in Firefox; it does not replace
-the native Pop!_OS desktop shell.
+applications menu. This launches the prototype in Firefox; the installed system
+defaults to the Ubuntu GNOME session, with the original Pop!_OS session retained
+as an alternate at login.
 
 Run it from the repository root with Python 3:
 
