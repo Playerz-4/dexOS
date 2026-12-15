@@ -49,7 +49,14 @@ for asset in \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-jungle.png" \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-city.png" \
   "$REPO_ROOT/assets/dexos-wallpaper-dev-mountains.png" \
-  "$REPO_ROOT/assets/dexos-grub-background.png"; do
+  "$REPO_ROOT/assets/dexos-grub-background.png" \
+  "$REPO_ROOT/assets/plymouth/dexos/dexos.plymouth" \
+  "$REPO_ROOT/assets/plymouth/dexos/dexos.script" \
+  "$REPO_ROOT/assets/plymouth/dexos/dexos-logo.png" \
+  "$REPO_ROOT/assets/plymouth/dexos/progress-box.png" \
+  "$REPO_ROOT/assets/plymouth/dexos/progress-fill.png" \
+  "$REPO_ROOT/assets/plymouth/dexos/progress-bg.png" \
+  "$REPO_ROOT/assets/plymouth/dexos/progress-cover.png"; do
   [[ -s "$asset" ]] || fail "required branding asset is missing or empty: $asset"
 done
 
@@ -348,6 +355,170 @@ SCHEMA
   fi
   chroot "$ROOTFS" /usr/bin/glib-compile-schemas /usr/share/glib-2.0/schemas
 fi
+
+# Install DexOS Plymouth boot splash (logo + water-fill progress bar).
+# Install DexOS Plymouth boot splash (logo + water-fill progress bar).
+# This brands boot/shutdown on systems that use Plymouth (Pop!_OS live/installed).
+if [[ -d "$ROOTFS/usr/share/plymouth/themes" ]]; then
+  echo "Installing DexOS Plymouth boot splash..."
+  install -d "$ROOTFS/usr/share/plymouth/themes/dexos"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/dexos.plymouth" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/dexos.plymouth"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/dexos.script" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/dexos.script"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/dexos-logo.png" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/dexos-logo.png"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/progress-box.png" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/progress-box.png"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/progress-fill.png" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/progress-fill.png"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/progress-bg.png" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/progress-bg.png"
+  install -m 0644 "$REPO_ROOT/assets/plymouth/dexos/progress-cover.png" \
+    "$ROOTFS/usr/share/plymouth/themes/dexos/progress-cover.png"
+
+  # Configure as default theme and rebuild initramfs. Mounts are restored via
+  # restore_chroot_environment, matching the package-install block above.
+  for mount_source in /dev /proc /sys; do
+    if [[ -d "$mount_source" && -d "$ROOTFS$mount_source" ]]; then
+      mount --bind "$mount_source" "$ROOTFS$mount_source"
+      CHROOT_MOUNTS+=("$ROOTFS$mount_source")
+    fi
+  done
+  if [[ -e "$ROOTFS/etc/resolv.conf" || -L "$ROOTFS/etc/resolv.conf" ]]; then
+    cp -a -- "$ROOTFS/etc/resolv.conf" "$WORK_DIR/resolv.conf.backup"
+    RESOLV_EXISTED=1
+  fi
+  RESOLV_TOUCHED=1
+  rm -f -- "$ROOTFS/etc/resolv.conf"
+  if [[ -r /etc/resolv.conf ]]; then
+    cp -L -- /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+  fi
+  if [[ -e "$ROOTFS/usr/sbin/policy-rc.d" || -L "$ROOTFS/usr/sbin/policy-rc.d" ]]; then
+    cp -a -- "$ROOTFS/usr/sbin/policy-rc.d" "$WORK_DIR/policy-rc.d.backup"
+    POLICY_EXISTED=1
+  fi
+  POLICY_TOUCHED=1
+  printf '%s\n' '#!/bin/sh' 'exit 101' > "$ROOTFS/usr/sbin/policy-rc.d"
+  chmod 0755 "$ROOTFS/usr/sbin/policy-rc.d"
+
+  if chroot "$ROOTFS" test -x /usr/sbin/update-alternatives; then
+    chroot "$ROOTFS" /usr/sbin/update-alternatives --install \
+      /usr/share/plymouth/themes/default.plymouth default.plymouth \
+      /usr/share/plymouth/themes/dexos/dexos.plymouth 200 || true
+    chroot "$ROOTFS" /usr/sbin/update-alternatives --set \
+      default.plymouth /usr/share/plymouth/themes/dexos/dexos.plymouth || true
+  fi
+  if chroot "$ROOTFS" test -x /usr/sbin/plymouth-set-default-theme; then
+    chroot "$ROOTFS" /usr/sbin/plymouth-set-default-theme -R dexos || \
+      chroot "$ROOTFS" /usr/sbin/plymouth-set-default-theme dexos || true
+  elif chroot "$ROOTFS" test -x /usr/sbin/update-initramfs; then
+    # Fallback: rebuild initramfs so the selected alternative is picked up.
+    chroot "$ROOTFS" /usr/sbin/update-initramfs -u || true
+  fi
+  restore_chroot_environment
+
+  # If the live ISO boots with a casper/initrd image, replace it with the
+  # rebuilt initrd so the Plymouth theme is present during live boot.
+  if compgen -G "$ROOTFS/boot/initrd.img-*" > /dev/null 2>&1; then
+    rebuilt_initrd="$(ls -1t "$ROOTFS"/boot/initrd.img-* 2>/dev/null | head -n1 || true)"
+    if [[ -n "$rebuilt_initrd" && -f "$rebuilt_initrd" ]]; then
+      while IFS= read -r -d '' iso_initrd; do
+        name="$(basename -- "$iso_initrd")"
+        case "$name" in
+          initrd|initrd.*|initrd.img|initrd.img-*)
+            echo "Updating live initrd with DexOS Plymouth theme: $name"
+            cp -f -- "$rebuilt_initrd" "$iso_initrd"
+            ;;
+          *)
+            echo "Skipping unrecognized initrd candidate: $name"
+            ;;
+        esac
+      done < <(find "$ISO_TREE" -type f \( -name 'initrd' -o -name 'initrd.*' -o -name 'initrd.img*' \) -print0)
+    fi
+  fi
+fi
+
+# Brand the ISO boot menu (GRUB). This affects the live boot menu shown before
+# the Linux desktop starts; it does not change the installed-system bootloader.
+echo "Branding boot menu..."
+while IFS= read -r -d '' grub_cfg; do
+  # Keep boot behavior intact; only change visible labels/colors.
+  sed -i \
+    -e 's/Pop!_OS/DexOS/g' \
+    -e 's/Pop!_OS/DexOS/g' \
+    "$grub_cfg" || true
+  if ! grep -q 'DexOS boot menu colors' "$grub_cfg"; then
+    cat >> "$grub_cfg" <<'GRUB'
+
+# DexOS boot menu colors
+set color_normal=white/black
+set color_highlight=black/light-cyan
+set menu_color_normal=white/black
+set menu_color_highlight=black/light-cyan
+GRUB
+  fi
+done < <(find "$ISO_TREE" -type f \( -name 'grub.cfg' -o -name 'loopback.cfg' \) -print0)
+
+# Also copy the logo where GRUB themes commonly look, if present.
+if [[ -d "$ISO_TREE/boot/grub" ]]; then
+  install -m 0644 "$REPO_ROOT/assets/dexos-logo.png" "$ISO_TREE/boot/grub/dexos-logo.png" || true
+fi
+
+# Add guest integrations for common desktop hypervisors. These are installed
+# inside the target filesystem so they are present in both the live session
+# and the system installed from this image.
+case "${DEXOS_INSTALL_VM_TOOLS:-1}" in
+  1)
+    echo "Installing guest tools for QEMU/KVM, VMware, and VirtualBox..."
+    for mount_source in /dev /proc /sys; do
+      mount --bind "$mount_source" "$ROOTFS$mount_source"
+      CHROOT_MOUNTS+=("$ROOTFS$mount_source")
+    done
+
+    if [[ -e "$ROOTFS/etc/resolv.conf" || -L "$ROOTFS/etc/resolv.conf" ]]; then
+      cp -a -- "$ROOTFS/etc/resolv.conf" "$WORK_DIR/resolv.conf.backup"
+      RESOLV_EXISTED=1
+    fi
+    RESOLV_TOUCHED=1
+    rm -f -- "$ROOTFS/etc/resolv.conf"
+    [[ -r /etc/resolv.conf ]] || fail "host has no readable /etc/resolv.conf for package downloads"
+    cp -L -- /etc/resolv.conf "$ROOTFS/etc/resolv.conf"
+
+    if [[ -e "$ROOTFS/usr/sbin/policy-rc.d" || -L "$ROOTFS/usr/sbin/policy-rc.d" ]]; then
+      cp -a -- "$ROOTFS/usr/sbin/policy-rc.d" "$WORK_DIR/policy-rc.d.backup"
+      POLICY_EXISTED=1
+    fi
+    POLICY_TOUCHED=1
+    printf '%s\n' '#!/bin/sh' 'exit 101' > "$ROOTFS/usr/sbin/policy-rc.d"
+    chmod 0755 "$ROOTFS/usr/sbin/policy-rc.d"
+
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
+    VM_PACKAGES=(
+      qemu-guest-agent
+      spice-vdagent
+      open-vm-tools
+      open-vm-tools-desktop
+      virtualbox-guest-utils
+      virtualbox-guest-x11
+    )
+    # Hyper-V guest daemons are available in the Ubuntu repositories used by
+    # many, but not all, supported Pop!_OS releases.
+    if chroot "$ROOTFS" /usr/bin/apt-cache show hyperv-daemons >/dev/null 2>&1; then
+      VM_PACKAGES+=(hyperv-daemons)
+    fi
+    chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+      /usr/bin/apt-get install --yes --no-install-recommends "${VM_PACKAGES[@]}"
+    chroot "$ROOTFS" /usr/bin/apt-get clean
+    restore_chroot_environment
+    ;;
+  0)
+    echo "Skipping virtual-machine guest tools (DEXOS_INSTALL_VM_TOOLS=0)."
+    ;;
+  *)
+    fail "DEXOS_INSTALL_VM_TOOLS must be 1 (default) or 0"
+    ;;
+esac
 
 # Keep the live-image size metadata and md5sum manifest consistent with the
 # modified filesystem tree when those files are present in the source image.

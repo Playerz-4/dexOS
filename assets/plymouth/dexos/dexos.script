@@ -1,0 +1,100 @@
+// DexOS Plymouth theme: logo + water-fill progress bar.
+// Reveals a water texture left-to-right (cover slides away) for a "filling" effect.
+
+Window.SetBackgroundTopColor(0.02, 0.07, 0.16);
+Window.SetBackgroundBottomColor(0.01, 0.03, 0.08);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+logo.image = Image("dexos-logo.png");
+logo_w = logo.image.GetWidth();
+logo_h = logo.image.GetHeight();
+scale = 0.55;
+if (screen_w < 1200) scale = 0.45;
+logo.image = logo.image.Scale(Math.Int(logo_w * scale), Math.Int(logo_h * scale));
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(Math.Int(screen_w / 2 - logo.image.GetWidth() / 2));
+logo.base_y = Math.Int(screen_h * 0.28 - logo.image.GetHeight() / 2);
+logo.sprite.SetY(logo.base_y);
+logo.sprite.SetOpacity(1);
+logo.sprite.SetZ(20);
+
+box.image = Image("progress-box.png");
+box.sprite = Sprite(box.image);
+box.x = Math.Int(screen_w / 2 - box.image.GetWidth() / 2);
+box.y = Math.Int(screen_h * 0.68);
+box.sprite.SetX(box.x);
+box.sprite.SetY(box.y);
+box.sprite.SetZ(30);
+
+bg.image = Image("progress-bg.png");
+bg.sprite = Sprite(bg.image);
+bg.sprite.SetX(box.x + 5);
+bg.sprite.SetY(box.y + 5);
+bg.sprite.SetZ(5);
+
+fill.image = Image("progress-fill.png");
+fill.sprite = Sprite(fill.image);
+fill.sprite.SetX(box.x + 5);
+fill.sprite.SetY(box.y + 5);
+fill.sprite.SetZ(7);
+
+cover.image = Image("progress-cover.png");
+cover.sprite = Sprite(cover.image);
+cover.sprite.SetX(box.x + 5);
+cover.sprite.SetY(box.y + 5);
+cover.sprite.SetZ(8);
+
+max_w = box.image.GetWidth() - 10;
+fill_h = box.image.GetHeight() - 10;
+progress = 0.02;
+
+fun refresh_progress(p) {
+  if (p < 0.02) p = 0.02;
+  if (p > 1) p = 1;
+  progress = p;
+  w = Math.Int(max_w * progress);
+  if (w < 0) w = 0;
+  if (w > max_w) w = max_w;
+  // Slide cover to the right to reveal water fill.
+  cover.sprite.SetX(box.x + 5 + w);
+  if (w >= max_w) cover.sprite.SetOpacity(0);
+  else cover.sprite.SetOpacity(1);
+}
+
+refresh_progress(progress);
+
+fun boot_progress_callback(duration, progress_val) {
+  refresh_progress(progress_val);
+}
+Plymouth.SetBootProgressFunction(boot_progress_callback);
+
+tick = 0;
+fun refresh_callback() {
+  tick++;
+  mode = Plymouth.GetMode();
+  if (mode == "boot" || mode == "resume" || mode == "") {
+    if (progress < 0.92) {
+      refresh_progress(progress + 0.0025);
+    }
+    bob = Math.Sin(tick / 18.0) * 2;
+    logo.sprite.SetY(logo.base_y + bob);
+  }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun quit_callback() {
+  refresh_progress(1);
+  logo.sprite.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(quit_callback);
+
+message_sprite = Sprite();
+message_sprite.SetPosition(Math.Int(screen_w / 2), box.y + box.image.GetHeight() + 24, 10000);
+fun message_callback(text) {
+  my_image = Image.Text(text, 0.85, 0.90, 1.0);
+  message_sprite.SetImage(my_image);
+  message_sprite.SetX(Math.Int(screen_w / 2 - my_image.GetWidth() / 2));
+}
+Plymouth.SetMessageFunction(message_callback);

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=DexOS
+Description=DexOS boot splash with water-fill progress bar
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/dexos
+ScriptFile=/usr/share/plymouth/themes/dexos/dexos.script
